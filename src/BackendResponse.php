@@ -26,9 +26,12 @@ class BackendResponse
 
         if (!$this->success) {
             $msg = "Scan failed: " . ($this->reason !== null && $this->reason !== '' ? $this->reason : '');
-            Logger::log($msg, "ERROR");
+            Logger::log("(AssetScan) {$msg}", "ERROR");
             throw new \Exception($msg);
         }
+
+        $scanId = json_encode($this->id, JSON_INVALID_UTF8_SUBSTITUTE);
+        Logger::log("(AssetScan) backend scan passed, scan ID {$scanId}", "INFO");
     }
 
     /**

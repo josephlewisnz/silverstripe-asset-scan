@@ -27,21 +27,7 @@ class ScanningFlysystemAssetStore extends FlysystemAssetStore
                 throw new \InvalidArgumentException("The stream argument is not a valid resource");
             }
 
-            // Scanning will throw a VirusFoundException or \Exception on failure
-            $backend = Backend::create();
-            $limit = Config::inst()->get($backend::class, 'bypass_over_size_bytes');
-            if (is_null($limit)) {
-                $response = $backend->scanResource($stream);
-            } else {
-                // check size
-                $result = fstat($stream);
-                $size = $result['size'] ?? 0;
-                if ($size <= $limit) {
-                    $response = $backend->scanResource($stream);
-                } else {
-                    Logger::log("(AssetScan) bypass scan, stream ({$size}) > limit {$limit}", "INFO");
-                }
-            }
+            $this->scanUpload($stream, $filename);
 
             // Handle default file operation
             return parent::setFromStream($stream, $filename, $hash, $variant, $config);
@@ -61,6 +47,33 @@ class ScanningFlysystemAssetStore extends FlysystemAssetStore
                 fclose($stream);
             }
         }
+    }
+
+    private function scanUpload($stream, $filename): void
+    {
+        $auditFile = json_encode($filename, JSON_INVALID_UTF8_SUBSTITUTE);
+
+        try {
+            $backend = Backend::create();
+            $limit = Config::inst()->get($backend::class, 'bypass_over_size_bytes');
+            $size = $limit === null ? null : (fstat($stream)['size'] ?? 0);
+            if ($size !== null && $size > $limit) {
+                $message = "bypass scan, stream ({$size}) > limit {$limit}";
+            } else {
+                $response = $backend->scanResource($stream);
+                $scanId = json_encode($response->getId(), JSON_INVALID_UTF8_SUBSTITUTE);
+                $message = "upload scan passed, scan ID {$scanId}";
+            }
+        } catch (VirusFoundException $exception) {
+            Logger::log("(AssetScan) upload scan failed, virus detected, file {$auditFile}", "WARNING");
+            throw $exception;
+        } catch (\Exception $exception) {
+            $exceptionType = $exception::class;
+            Logger::log("(AssetScan) upload scan failed ({$exceptionType}), file {$auditFile}", "ERROR");
+            throw $exception;
+        }
+
+        Logger::log("(AssetScan) {$message}, file {$auditFile}", "INFO");
     }
 
 }
